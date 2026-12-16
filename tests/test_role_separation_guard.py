@@ -20,6 +20,23 @@ import role_separation_guard as guard  # noqa: E402
 import subagent_ledger as ledger  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _pin_guarded_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep unit tests independent of user-customized GUARDED paths."""
+    monkeypatch.setattr(
+        guard,
+        "GUARDED",
+        ("/config/schema.yaml", "/src/router/", "/src/core/engine.py"),
+    )
+
+
+def test_custom_guarded_paths_take_effect_dynamically(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(guard, "GUARDED", ("/custom/critical.py", "/policies/"))
+    assert guard.is_guarded_path("custom/critical.py") is True
+    assert guard.is_guarded_path("policies/auth.yaml") is True
+    assert guard.is_guarded_path("src/core/engine.py") is False
+
+
 # ---------------------------------------------------------------------------
 # Helpers for building isolated repos, audit records, and JSONL transcripts
 # ---------------------------------------------------------------------------

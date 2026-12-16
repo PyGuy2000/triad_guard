@@ -73,7 +73,7 @@ triad_guard/
 
 ### 1. Define Your Guarded Paths
 
-Open scripts/hooks/role_separation_guard.py and add the critical files or directories in your repo that require 3-agent verification (e.g., routing rules, schemas, core business logic, or semantic configs) to GUARDED:
+Open `scripts/hooks/role_separation_guard.py` and add the critical files or directories in your repo that require 3-agent verification (e.g., routing rules, schemas, core business logic, or semantic configs) to `GUARDED`:
 
 ```python
 GUARDED = (
@@ -82,6 +82,8 @@ GUARDED = (
     "/src/core/engine.py",
 )
 ```
+
+Paths are **repo-root-relative**: entries ending with `/` (such as `"/src/router/"`) protect an entire directory tree, while entries without a trailing `/` match specific files. The unit tests in `tests/test_role_separation_guard.py` pin `GUARDED` via monkeypatching, so customizing `GUARDED` for your repository will not break `pytest`.
 
 
 

@@ -168,8 +168,10 @@ def is_in_dir(rel_path: str, dir_rel: str) -> bool:
     return clean == target or clean.startswith(target + "/")
 
 
-def is_guarded_path(rel_path: str, guarded: tuple[str, ...] = GUARDED) -> bool:
+def is_guarded_path(rel_path: str, guarded: tuple[str, ...] | None = None) -> bool:
     """Return True if rel_path matches any configured GUARDED file or directory prefix."""
+    if guarded is None:
+        guarded = GUARDED
     clean = rel_path.lstrip("/")
     if not clean:
         return False
