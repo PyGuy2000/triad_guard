@@ -1,0 +1,101 @@
+name: Triad Guard CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pytest
+        run: python -m pip install --upgrade pip pytest
+
+      - name: Run role separation guard test suite
+        run: pytest -v tests/test_role_separation_guard.py
+
+      - name: Validate hook settings and installer syntax
+        run: |
+          python -m json.tool .claude/settings.example.json > /dev/null
+          bash -n scripts/install-links.sh
+
+  guard-pr-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Enforce PASS review and 3 distinct agent IDs on GUARDED file changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts/hooks")
+          import role_separation_guard as guard
+
+          base_sha = os.environ["BASE_SHA"]
+          head_sha = os.environ["HEAD_SHA"]
+          diff_out = subprocess.check_output(
+              ["git", "diff", "--name-only", f"{base_sha}...{head_sha}"],
+              text=True,
+          )
+          changed = [line.strip() for line in diff_out.splitlines() if line.strip()]
+          guarded_touched = [f for f in changed if guard.is_guarded_path(f)]
+
+          if not guarded_touched:
+              print("No GUARDED files modified in PR; passing.")
+              sys.exit(0)
+
+          reviews_dir = Path("docs/audits/failures/reviews")
+          diagnoses_dir = Path("docs/audits/failures/diagnoses")
+          review_files = sorted(
+              p for p in reviews_dir.glob("F-*.json") if re.fullmatch(r"F-\d{4}\.json", p.name)
+          ) if reviews_dir.is_dir() else []
+
+          if not review_files:
+              raise SystemExit(
+                  f"PR modifies GUARDED files {guarded_touched} without any docs/audits/failures/reviews/F-NNNN.json."
+              )
+
+          for rev_path in review_files:
+              rev = json.loads(rev_path.read_text(encoding="utf-8"))
+              if rev.get("verdict") != "PASS":
+                  continue
+              diag_path = diagnoses_dir / rev_path.name
+              diag = json.loads(diag_path.read_text(encoding="utf-8")) if diag_path.is_file() else {}
+              finder_id = str(rev.get("finder_agent_id") or diag.get("finder_agent_id") or "").strip()
+              fixer_id = str(rev.get("fixer_agent_id") or diag.get("fixer_agent_id") or "").strip()
+              grader_id = str(rev.get("grader_agent_id") or "").strip()
+              if finder_id and fixer_id and grader_id and len({finder_id, fixer_id, grader_id}) == 3:
+                  print(f"Verified PASS review {rev_path.name} with 3 distinct agent IDs.")
+                  sys.exit(0)
+
+          raise SystemExit(
+              f"PR modifies GUARDED files {guarded_touched} without a PASS review and 3 distinct agent IDs."
+          )
+          PY
